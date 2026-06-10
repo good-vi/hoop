@@ -53,6 +53,23 @@ func (i *Instance) serveConn(ctx context.Context, conn net.Conn) error {
 	// Isolate sessions: drop output a previous session left behind.
 	i.discardStaleOutput()
 
+	// The backend session outlives bridge sessions, so it must be idle when
+	// a client disconnects. txStatus tracks the transaction-status byte of
+	// the backend's ReadyForQuery messages: 'I' idle, 'T' in transaction,
+	// 'E' failed transaction.
+	txStatus := byte('I')
+	failedTxExchanges := 0
+	defer func() {
+		if txStatus != 'I' {
+			// The session ended inside a transaction (possibly one the
+			// guest cannot roll back, see below). Discard it by rebooting
+			// the backend — for an uncommitted transaction this is
+			// semantically a rollback.
+			log.Warnf("pglite bridge session ended in transaction state %q, scheduling backend reboot", txStatus)
+			i.rebootBackend(ctx)
+		}
+	}()
+
 	var splitter frameSplitter
 	buf := make([]byte, 64*1024)
 	for {
@@ -79,7 +96,53 @@ func (i *Instance) serveConn(ctx context.Context, conn net.Conn) error {
 		if err != nil {
 			return err
 		}
+		if st := lastReadyStatus(reply); st != 0 {
+			txStatus = st
+			if st == 'E' {
+				failedTxExchanges++
+			} else {
+				failedTxExchanges = 0
+			}
+		}
+		// A failed transaction can only be rolled back, but this build's
+		// backend cannot always do it (statement errors can leave an
+		// active portal behind, making ROLLBACK fail and the session
+		// answer 25P02 forever). A client always rolls back upon 'E', so
+		// still being in 'E' after a further exchange means the backend is
+		// stuck: end the session; the deferred check reboots the backend,
+		// which discards the failed transaction.
+		if failedTxExchanges >= 2 {
+			return fmt.Errorf("backend is stuck in a failed transaction, resetting the session")
+		}
 	}
+}
+
+// rebootBackend closes the wasm module so the next session boots a fresh
+// backend resuming the cluster.
+func (i *Instance) rebootBackend(ctx context.Context) {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	if i.mod != nil && !i.mod.IsClosed() {
+		_ = i.mod.Close(ctx)
+	}
+}
+
+// lastReadyStatus walks the server message stream and returns the
+// transaction-status byte of the last ReadyForQuery ('Z') message, or zero
+// when the reply contains none.
+func lastReadyStatus(reply []byte) byte {
+	var status byte
+	for len(reply) >= 5 {
+		n := int(binary.BigEndian.Uint32(reply[1:5])) + 1
+		if n < 5 || n > len(reply) {
+			break
+		}
+		if reply[0] == 'Z' && n == 6 {
+			status = reply[5]
+		}
+		reply = reply[n:]
+	}
+	return status
 }
 
 // discardStaleOutput drops any backend output left over from a previous

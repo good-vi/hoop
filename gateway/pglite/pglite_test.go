@@ -51,6 +51,26 @@ func TestStartQueryAndResume(t *testing.T) {
 		t.Fatalf("insert returning: %v", err)
 	}
 
+	// Sequential UUID generation must yield distinct values: the guest
+	// reads entropy from the virtual /dev/urandom, and a static seed file
+	// would replay identical bytes (regression: duplicate primary keys on
+	// multi-row inserts with uuid defaults).
+	seen := map[string]bool{}
+	for n := 0; n < 5; n++ {
+		var u string
+		if err := db.QueryRow(`SELECT gen_random_uuid()::text`).Scan(&u); err != nil {
+			t.Fatalf("gen_random_uuid call %d: %v", n, err)
+		}
+		if seen[u] {
+			t.Fatalf("gen_random_uuid returned a duplicate value %q on call %d", u, n)
+		}
+		seen[u] = true
+	}
+	if _, err := db.Exec(`
+		INSERT INTO public.pglite_smoke (labels) VALUES ('{}'), ('{}'), ('{}')`); err != nil {
+		t.Fatalf("multi-row insert with uuid default: %v", err)
+	}
+
 	// SQL errors must surface as SQLSTATE errors without killing the
 	// backend (GORM error translation depends on this).
 	if _, err := db.Exec(`SELECT * FROM public.does_not_exist`); err == nil {
@@ -59,6 +79,36 @@ func TestStartQueryAndResume(t *testing.T) {
 	var one int
 	if err := db.QueryRow(`SELECT 1`).Scan(&one); err != nil || one != 1 {
 		t.Fatalf("backend did not survive SQL error: %v", err)
+	}
+
+	// Errors inside explicit transactions must not brick the backend: this
+	// build cannot always roll back a failed transaction (active portal),
+	// so the bridge reboots the backend, which is semantically the
+	// rollback. The failed transaction's writes must be discarded and
+	// subsequent sessions must work.
+	if _, err := db.Exec(`CREATE TABLE public.tx_probe (v INT PRIMARY KEY)`); err != nil {
+		t.Fatalf("create tx_probe: %v", err)
+	}
+	if _, err := db.Exec(`INSERT INTO public.tx_probe (v) VALUES (1)`); err != nil {
+		t.Fatalf("seed tx_probe: %v", err)
+	}
+	tx, err := db.Begin()
+	if err != nil {
+		t.Fatalf("begin: %v", err)
+	}
+	if _, err := tx.Exec(`INSERT INTO public.tx_probe (v) VALUES (2)`); err != nil {
+		t.Fatalf("insert in tx: %v", err)
+	}
+	if _, err := tx.Exec(`INSERT INTO public.tx_probe (v) VALUES (1)`); err == nil {
+		t.Fatal("expected unique violation inside transaction, got none")
+	}
+	_ = tx.Rollback() // may fail with the session reset; either way the tx must be gone
+	var probeCount int
+	if err := db.QueryRow(`SELECT count(*) FROM public.tx_probe`).Scan(&probeCount); err != nil {
+		t.Fatalf("query tx_probe after failed transaction: %v", err)
+	}
+	if probeCount != 1 {
+		t.Fatalf("failed transaction leaked writes: expected 1 row, got %d", probeCount)
 	}
 
 	if err := db.Close(); err != nil {

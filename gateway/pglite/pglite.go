@@ -38,11 +38,13 @@ import (
 	_ "embed"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/hoophq/hoop/common/log"
 	"github.com/tetratelabs/wazero"
@@ -212,7 +214,13 @@ func (i *Instance) Close(ctx context.Context) error {
 // boots resume it. Callers must hold i.mu (or be the only reference).
 func (i *Instance) bootModuleLocked(ctx context.Context) error {
 	modCfg := wazero.NewModuleConfig().
-		WithFSConfig(wazero.NewFSConfig().WithDirMount(i.root, "/")).
+		WithFSConfig(wazero.NewFSConfig().
+			WithDirMount(i.root, "/").
+			// The guest reads entropy from /dev/urandom as a regular file
+			// (e.g. pg_strong_random for gen_random_uuid). A static seed
+			// file would replay the same bytes on every open, producing
+			// duplicate UUIDs; this virtual device serves crypto/rand.
+			WithFSMount(devFS{}, "/dev")).
 		WithStdout(guestLogWriter("stdout")).
 		WithStderr(guestLogWriter("stderr")).
 		WithSysWalltime().
@@ -233,10 +241,6 @@ func (i *Instance) bootModuleLocked(ctx context.Context) error {
 		WithEnv("PATH", "/tmp/pglite/bin").
 		// The lifecycle exports are driven manually below.
 		WithStartFunctions()
-
-	if err := seedURandom(i.root); err != nil {
-		return fmt.Errorf("failed seeding pglite entropy: %w", err)
-	}
 
 	mod, err := i.runtime.InstantiateModule(ctx, i.compiled, modCfg)
 	if err != nil {
@@ -376,19 +380,54 @@ AS 'SELECT gen_random_uuid()';
 	return nil
 }
 
-// seedURandom writes <root>/dev/urandom with fresh entropy; the WASI guest
-// reads /dev/urandom as a regular file.
-func seedURandom(root string) error {
-	dev := filepath.Join(root, "dev")
-	if err := os.MkdirAll(dev, 0o700); err != nil {
-		return err
+// devFS is a minimal virtual /dev for the guest: urandom (and random)
+// backed by crypto/rand. Mounted read-only.
+type devFS struct{}
+
+func (devFS) Open(name string) (fs.File, error) {
+	switch name {
+	case ".":
+		return devDir{}, nil
+	case "urandom", "random":
+		return &devRandomFile{name: name}, nil
 	}
-	buf := make([]byte, 128)
-	if _, err := rand.Read(buf); err != nil {
-		return err
-	}
-	return os.WriteFile(filepath.Join(dev, "urandom"), buf, 0o600)
+	return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrNotExist}
 }
+
+type devDir struct{}
+
+func (devDir) Stat() (fs.FileInfo, error)   { return devFileInfo{name: ".", dir: true}, nil }
+func (devDir) Read([]byte) (int, error)     { return 0, fs.ErrInvalid }
+func (devDir) Close() error                 { return nil }
+func (devDir) ReadDir(int) ([]fs.DirEntry, error) {
+	return []fs.DirEntry{
+		fs.FileInfoToDirEntry(devFileInfo{name: "urandom"}),
+		fs.FileInfoToDirEntry(devFileInfo{name: "random"}),
+	}, nil
+}
+
+type devRandomFile struct{ name string }
+
+func (f *devRandomFile) Stat() (fs.FileInfo, error) { return devFileInfo{name: f.name}, nil }
+func (f *devRandomFile) Read(p []byte) (int, error) { return rand.Read(p) }
+func (f *devRandomFile) Close() error               { return nil }
+
+type devFileInfo struct {
+	name string
+	dir  bool
+}
+
+func (i devFileInfo) Name() string { return i.name }
+func (i devFileInfo) Size() int64  { return 0 }
+func (i devFileInfo) Mode() fs.FileMode {
+	if i.dir {
+		return fs.ModeDir | 0o555
+	}
+	return 0o444
+}
+func (i devFileInfo) ModTime() time.Time { return time.Time{} }
+func (i devFileInfo) IsDir() bool        { return i.dir }
+func (i devFileInfo) Sys() any           { return nil }
 
 // readPassword returns the superuser password provisioned in the runtime
 // image. The cluster is initialized from the bundled "password" file.
