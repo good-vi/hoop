@@ -120,6 +120,9 @@ deploymentAnnotations: {}
 
 # hoop gateway configuration. Please refer to https://hoop.dev/docs/self-hosting
 config:
+  # postgres://user:pass@host:5432/dbname — external PostgreSQL (recommended).
+  # pglite:///path/to/data-dir — embedded PostgreSQL (single-node/standalone
+  # only; requires a persistent volume mounted at the data directory).
   POSTGRES_DB_URI: ''
   # API_URL: 'yourdomain.tld'
   IDP_AUDIENCE: null

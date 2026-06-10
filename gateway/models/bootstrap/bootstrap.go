@@ -20,6 +20,13 @@ func MigrateDB(postgresURI, migrationPathFiles string) error {
 	if err != nil {
 		return fmt.Errorf("failed initializing db migration, err=%v", err)
 	}
+	// Release the migration connection when done: leaving it open leaks a
+	// connection and deadlocks single-session backends (embedded PGlite).
+	defer func() {
+		if srcErr, dbErr := m.Close(); srcErr != nil || dbErr != nil {
+			log.Warnf("failed closing db migration handles, source-err=%v, db-err=%v", srcErr, dbErr)
+		}
+	}()
 	ver, dirty, err := m.Version()
 	if err != nil && err != migrate.ErrNilVersion {
 		return fmt.Errorf("failed obtaining db migration version, err=%v", err)

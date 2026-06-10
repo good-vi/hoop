@@ -25,6 +25,11 @@ const defaultWebappStaticUiPath string = "/app/ui/public"
 type pgCredentials struct {
 	connectionString string
 	username         string
+
+	// pgliteDataDir is set when POSTGRES_DB_URI uses the pglite:// scheme
+	// (e.g. pglite:///var/lib/hoop/pgdata). It holds the data directory of
+	// the embedded PGlite database the gateway must boot before connecting.
+	pgliteDataDir string
 }
 type Config struct {
 	apiKey                          string
@@ -327,6 +332,17 @@ func loadPostgresCredentials() (*pgCredentials, error) {
 		return nil, fmt.Errorf("failed parsing POSTGRES_DB_URI, err=%v", err)
 	}
 
+	// pglite:///<data-dir> enables the embedded PGlite database. The
+	// connection string is derived at startup after the embedded database
+	// is booted (see gateway/pglite); only the data directory is configured.
+	if pgURL.Scheme == "pglite" {
+		dataDir := pgURL.Path
+		if pgURL.Host != "" || dataDir == "" || dataDir == "/" {
+			return nil, fmt.Errorf("POSTGRES_DB_URI with pglite scheme must be an absolute path in the form pglite:///path/to/data-dir")
+		}
+		return &pgCredentials{username: "postgres", pgliteDataDir: dataDir}, nil
+	}
+
 	var pgUser, pgPassword string
 	if pgURL.User != nil {
 		pgUser = pgURL.User.Username()
@@ -419,6 +435,14 @@ func (c Config) MSPresidioAnalyzerURL() string         { return c.msPresidioAnal
 func (c Config) MSPresidioAnomymizerURL() string       { return c.msPresidioAnonymizerURL }
 func (c Config) PgUsername() string                    { return c.pgCred.username }
 func (c Config) PgURI() string                         { return c.pgCred.connectionString }
+
+// PgliteDataDir returns the embedded PGlite data directory when
+// POSTGRES_DB_URI uses the pglite:// scheme, or empty otherwise.
+func (c Config) PgliteDataDir() string { return c.pgCred.pgliteDataDir }
+
+// IsPgliteEnabled reports whether the gateway must boot the embedded PGlite
+// database instead of connecting to an external PostgreSQL.
+func (c Config) IsPgliteEnabled() bool { return c.pgCred.pgliteDataDir != "" }
 func (c Config) DisableSessionsDownload() bool         { return c.disableSessionsDownload }
 func (c Config) DisableClipboardCopyCut() bool         { return c.disableClipboardCopyCut }
 func (c Config) MigrationPathFiles() string            { return c.migrationPathFiles }

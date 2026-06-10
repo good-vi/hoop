@@ -27,6 +27,7 @@ import (
 	"github.com/hoophq/hoop/gateway/idp"
 	"github.com/hoophq/hoop/gateway/models"
 	modelsbootstrap "github.com/hoophq/hoop/gateway/models/bootstrap"
+	"github.com/hoophq/hoop/gateway/pglite"
 	"github.com/hoophq/hoop/gateway/proxyproto/httpproxy"
 	"github.com/hoophq/hoop/gateway/proxyproto/postgresproxy"
 	"github.com/hoophq/hoop/gateway/proxyproto/sshproxy"
@@ -68,15 +69,27 @@ func Run() {
 	bootstrap.Phase("Bootstrapping")
 
 	pgURI, migrationPathFiles := appconfig.Get().PgURI(), appconfig.Get().MigrationPathFiles()
+	migrateURI, dbMaxOpenConns := pgURI, 0
+	if appconfig.Get().IsPgliteEnabled() {
+		pgliteStep := bootstrap.Step("Embedded database (pglite)")
+		pgliteInstance, err := pglite.Start(context.Background(), appconfig.Get().PgliteDataDir())
+		if err != nil {
+			pgliteStep.Fail(err)
+			log.Fatal(err)
+		}
+		// The embedded backend serves one wire-protocol session at a time.
+		pgURI, migrateURI, dbMaxOpenConns = pgliteInstance.DSN(), pgliteInstance.MigrateDSN(), 1
+		pgliteStep.OK("")
+	}
 	migrateStep := bootstrap.Step("Database migrations")
-	if err := modelsbootstrap.MigrateDB(pgURI, migrationPathFiles); err != nil {
+	if err := modelsbootstrap.MigrateDB(migrateURI, migrationPathFiles); err != nil {
 		migrateStep.Fail(err)
 		log.Fatal(err)
 	}
 	migrateStep.OK("")
 
 	apiURL := appconfig.Get().FullApiURL()
-	if err := models.InitDatabaseConnection(); err != nil {
+	if err := models.InitDatabaseConnection(pgURI, dbMaxOpenConns); err != nil {
 		log.Fatal(err)
 	}
 
