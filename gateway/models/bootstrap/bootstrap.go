@@ -6,17 +6,22 @@ import (
 
 	"github.com/golang-migrate/migrate/v4"
 	_ "github.com/golang-migrate/migrate/v4/database/postgres"
-	_ "github.com/golang-migrate/migrate/v4/source/file"
+	"github.com/golang-migrate/migrate/v4/source/iofs"
 	"github.com/hoophq/hoop/common/log"
+	migrationfiles "github.com/hoophq/hoop/gateway/migrations"
 	"github.com/hoophq/hoop/gateway/models"
 	"github.com/hoophq/hoop/gateway/models/bootstrap/migrations"
 	_ "github.com/lib/pq"
 )
 
-func MigrateDB(postgresURI, migrationPathFiles string) error {
-	// migration
-	sourceURL := "file://" + migrationPathFiles
-	m, err := migrate.New(sourceURL, postgresURI)
+// MigrateDB applies the SQL migrations embedded in the binary
+// (gateway/migrations) against postgresURI.
+func MigrateDB(postgresURI string) error {
+	src, err := iofs.New(migrationfiles.FS, ".")
+	if err != nil {
+		return fmt.Errorf("failed loading embedded migrations, err=%v", err)
+	}
+	m, err := migrate.NewWithSourceInstance("iofs", src, postgresURI)
 	if err != nil {
 		return fmt.Errorf("failed initializing db migration, err=%v", err)
 	}

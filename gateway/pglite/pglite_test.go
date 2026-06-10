@@ -3,7 +3,6 @@ package pglite
 import (
 	"context"
 	"database/sql"
-	"path/filepath"
 	"testing"
 
 	modelsbootstrap "github.com/hoophq/hoop/gateway/models/bootstrap"
@@ -136,19 +135,14 @@ func TestStartQueryAndResume(t *testing.T) {
 	}
 }
 
-// TestHoopMigrations applies the entire hoop migration set against the
-// embedded database, then restarts the instance and applies them again —
+// TestHoopMigrations applies the entire embedded hoop migration set against
+// the embedded database, then restarts the instance and applies them again —
 // the upgrade path every release exercises: an existing cluster must
 // recognize the already-applied version from the pinned migrations table.
 func TestHoopMigrations(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping embedded pglite test in -short mode")
 	}
-	migrationsPath, err := filepath.Abs(filepath.Join("..", "..", "rootfs", "app", "migrations"))
-	if err != nil {
-		t.Fatal(err)
-	}
-
 	ctx := context.Background()
 	dataDir := t.TempDir()
 	inst, err := Start(ctx, dataDir)
@@ -156,7 +150,7 @@ func TestHoopMigrations(t *testing.T) {
 		t.Fatalf("start: %v", err)
 	}
 
-	if err := modelsbootstrap.MigrateDB(inst.MigrateDSN(), migrationsPath); err != nil {
+	if err := modelsbootstrap.MigrateDB(inst.MigrateDSN()); err != nil {
 		t.Fatalf("migrations failed: %v", err)
 	}
 
@@ -195,7 +189,7 @@ func TestHoopMigrations(t *testing.T) {
 		t.Fatalf("resume start: %v", err)
 	}
 	defer inst2.Close(ctx)
-	if err := modelsbootstrap.MigrateDB(inst2.MigrateDSN(), migrationsPath); err != nil {
+	if err := modelsbootstrap.MigrateDB(inst2.MigrateDSN()); err != nil {
 		t.Fatalf("migrations on resumed cluster failed: %v", err)
 	}
 

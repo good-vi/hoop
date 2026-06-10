@@ -68,7 +68,7 @@ func Run() {
 
 	bootstrap.Phase("Bootstrapping")
 
-	pgURI, migrationPathFiles := appconfig.Get().PgURI(), appconfig.Get().MigrationPathFiles()
+	pgURI := appconfig.Get().PgURI()
 	migrateURI, dbMaxOpenConns := pgURI, 0
 	if appconfig.Get().IsPgliteEnabled() {
 		pgliteStep := bootstrap.Step("Embedded database (pglite)")
@@ -82,7 +82,7 @@ func Run() {
 		pgliteStep.OK("")
 	}
 	migrateStep := bootstrap.Step("Database migrations")
-	if err := modelsbootstrap.MigrateDB(migrateURI, migrationPathFiles); err != nil {
+	if err := modelsbootstrap.MigrateDB(migrateURI); err != nil {
 		migrateStep.Fail(err)
 		log.Fatal(err)
 	}

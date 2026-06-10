@@ -47,7 +47,6 @@ type Config struct {
 	webhookAppURL                   *url.URL
 	licenseSigningKey               *rsa.PrivateKey
 	licenseSignerOrgID              string
-	migrationPathFiles              string
 	orgMultitenant                  bool
 	apiURL                          string
 	grpcURL                         string
@@ -116,13 +115,11 @@ func Load() error {
 	if err != nil {
 		return err
 	}
-	migrationPathFiles := strings.TrimSuffix(os.Getenv("MIGRATION_PATH_FILES"), "/")
-	if migrationPathFiles == "" {
-		migrationPathFiles = "/app/migrations"
-	}
-	firstMigrationFilePath := fmt.Sprintf("%s/000001_init.up.sql", migrationPathFiles)
-	if _, err := os.Stat(firstMigrationFilePath); err != nil {
-		return fmt.Errorf("unable to find first migration file %v, err=%v", firstMigrationFilePath, err)
+	// SQL migrations are embedded in the binary (gateway/migrations) and no
+	// longer read from disk; the env is accepted but ignored for backward
+	// compatibility with existing deployments.
+	if os.Getenv("MIGRATION_PATH_FILES") != "" {
+		fmt.Fprintln(os.Stderr, "WARNING: MIGRATION_PATH_FILES is deprecated and ignored; SQL migrations are embedded in the binary")
 	}
 	allowedOrgID, licensePrivKey, err := loadLicensePrivateKey()
 	if err != nil {
@@ -243,7 +240,6 @@ func Load() error {
 		authMethod:                      authMethod,
 		askAICredentials:                askAICred,
 		pgCred:                          pgCred,
-		migrationPathFiles:              migrationPathFiles,
 		licenseSigningKey:               licensePrivKey,
 		licenseSignerOrgID:              allowedOrgID,
 		gcpDLPJsonCredentials:           gcpJsonCred,
@@ -445,7 +441,6 @@ func (c Config) PgliteDataDir() string { return c.pgCred.pgliteDataDir }
 func (c Config) IsPgliteEnabled() bool { return c.pgCred.pgliteDataDir != "" }
 func (c Config) DisableSessionsDownload() bool         { return c.disableSessionsDownload }
 func (c Config) DisableClipboardCopyCut() bool         { return c.disableClipboardCopyCut }
-func (c Config) MigrationPathFiles() string            { return c.migrationPathFiles }
 func (c Config) OrgMultitenant() bool                  { return c.orgMultitenant }
 func (c Config) WebappUsersManagement() string         { return c.webappUsersManagement }
 func (c Config) IsAskAIAvailable() bool                { return c.askAICredentials != nil }

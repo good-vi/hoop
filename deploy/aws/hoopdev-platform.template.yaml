@@ -616,7 +616,6 @@ Resources:
                   PLUGIN_AUDIT_PATH=/opt/hoop/sessions
                   PLUGIN_INDEX_PATH=/opt/hoop/sessions/indexes
                   STATIC_UI_PATH=/opt/hoop/webapp/public
-                  MIGRATION_PATH_FILES=/opt/hoop/migrations
                   LOG_LEVEL=info
                   LOG_ENCODING=json
                   API_URL=https://${AppPublicDNS}
@@ -630,7 +629,6 @@ Resources:
                   PLUGIN_AUDIT_PATH=/opt/hoop/sessions
                   PLUGIN_INDEX_PATH=/opt/hoop/sessions/indexes
                   STATIC_UI_PATH=/opt/hoop/webapp/public
-                  MIGRATION_PATH_FILES=/opt/hoop/migrations
                   LOG_LEVEL=info
                   LOG_ENCODING=json
                   API_URL=https://${AppPublicDNS}
