@@ -35,7 +35,6 @@ import (
 	"github.com/hoophq/hoop/gateway/eventrouting"
 	"github.com/hoophq/hoop/gateway/rdp/analyzer"
 	"github.com/hoophq/hoop/gateway/transport"
-	"github.com/hoophq/hoop/gateway/webappjs"
 
 	// plugins
 	"github.com/hoophq/hoop/gateway/transport/connectionstatus"
@@ -56,9 +55,6 @@ func Run() {
 
 	if err := appconfig.Load(); err != nil {
 		log.Fatalf("failed loading gateway configuration, reason=%v", err)
-	}
-	if err := webappjs.ConfigureServerURL(); err != nil {
-		log.Warnf("failed configuring webappjs server URL, running gateway without it, reason=%v", err)
 	}
 
 	tlsConfig, err := appconfig.Get().GetTLSConfig()

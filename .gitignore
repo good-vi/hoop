@@ -72,3 +72,7 @@ webapp/resources/public/data/connections-metadata.json
 .claude
 # WASM build output
 gateway/rdp/wasm/target/
+
+# webapp build staged for go:embed (make embed-webapp)
+gateway/webappui/staticui/*
+!gateway/webappui/staticui/.gitkeep

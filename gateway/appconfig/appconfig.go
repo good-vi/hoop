@@ -20,7 +20,6 @@ import (
 
 // TODO: it should include all runtime configuration
 
-const defaultWebappStaticUiPath string = "/app/ui/public"
 
 type pgCredentials struct {
 	connectionString string
@@ -137,10 +136,9 @@ func Load() error {
 	if err != nil {
 		return err
 	}
+	// Empty when not explicitly configured: the web UI source is then
+	// resolved by gateway/webappui (default disk path or embedded build).
 	webappStaticUiPath := os.Getenv("STATIC_UI_PATH")
-	if webappStaticUiPath == "" {
-		webappStaticUiPath = defaultWebappStaticUiPath
-	}
 	// it's important to coerce to empty string when the path is just a /
 	// in most cases this is a typo provided by the user that will affect
 	// every part of the application using the api url to construct links
@@ -413,6 +411,8 @@ func (c Config) FullApiURL() string { return c.apiURL + c.apiURLPath }
 // ApiURL is the base URL without any path segment or query strings (scheme://host:port)
 func (c Config) ApiURL() string                        { return c.apiURL }
 func (c Config) GrpcURL() string                       { return c.grpcURL }
+// WebappStaticUiPath returns the explicitly configured STATIC_UI_PATH, or
+// empty when unset (the web UI source is then resolved by gateway/webappui).
 func (c Config) WebappStaticUiPath() string            { return c.webappStaticUIPath }
 func (c Config) ApiHostname() string                   { return c.apiHostname }
 func (c Config) ApiHost() string                       { return c.apiHost } // ApiHost host or host:port

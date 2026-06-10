@@ -207,6 +207,14 @@ build-webapp:
 extract-webapp:
 	mkdir -p ./rootfs/app/ui && tar -xf ${DIST_FOLDER}/webapp.tar.gz -C rootfs/app/ui/
 
+# Stage the built webapp (dist/webapp.tar.gz) into the gateway embed
+# directory so `make build-go` produces a binary carrying the web UI.
+embed-webapp:
+	rm -rf gateway/webappui/staticui
+	mkdir -p gateway/webappui/staticui
+	tar -xf ${DIST_FOLDER}/webapp.tar.gz -C gateway/webappui/staticui --strip-components=2 ./public
+	touch gateway/webappui/staticui/.gitkeep
+
 build-helm-chart:
 	mkdir -p ${DIST_FOLDER}
 	helm package ./deploy/helm-chart/chart/agent/ --app-version ${VERSION} --destination ${DIST_FOLDER}/ --version ${VERSION}
