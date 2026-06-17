@@ -498,6 +498,35 @@ func (sess *httpProxySession) handleRequest(w http.ResponseWriter, r *http.Reque
 	sess.responseStore.Store(connectionID, responseChan)
 	defer sess.responseStore.Delete(connectionID)
 
+	// Release the agent-side proxy connection for this request once it finishes.
+	//
+	// The gateway assigns a fresh connectionID per request (connCounter above), and
+	// the agent caches one libhoop.Proxy per connectionID in its connStore
+	// (agent/controller/httpproxy.go) — but it only frees them on full session
+	// close (sessionCleanup). For a long-lived session (e.g. a persistent
+	// credential) that means every request leaks an upstream connection, goroutine
+	// and file descriptor. Kubernetes clients (k9s / Lens / freelens) fan out a
+	// flood of watch/list requests and exhaust the agent within minutes, after
+	// which all requests fail with "unexpected EOF" until the agent restarts.
+	//
+	// Signalling TCPConnectionClose when the handler returns lets the agent's
+	// processTCPCloseConnection close + delete the cached proxy for this
+	// connectionID — symmetric with the tcp/ssh proxies, which Del per connection.
+	// It is idempotent for the streaming paths (SSE/WebSocket), which return here
+	// only once their stream has ended.
+	defer func() {
+		if sess.closed.Load() {
+			return
+		}
+		_ = sess.streamClient.Send(&pb.Packet{
+			Type: pbagent.TCPConnectionClose,
+			Spec: map[string][]byte{
+				pb.SpecGatewaySessionID:   []byte(sess.sid),
+				pb.SpecClientConnectionID: []byte(connectionID),
+			},
+		})
+	}()
+
 	// Read request body
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
